@@ -138,14 +138,12 @@ img{display:block;max-width:100%;max-height:100%;object-fit:contain}
 #status{position:fixed;left:18px;top:16px;background:rgba(0,0,0,.68);padding:10px 14px;border-radius:20px;font-size:15px}
 #bar{position:fixed;right:18px;top:14px;display:flex;gap:8px}
 button{font-size:16px;color:#fff;background:#c22;border:0;border-radius:12px;padding:11px 16px}
-#notice{position:fixed;left:0;right:0;bottom:10px;text-align:center;color:#bbb;font-size:13px}
 </style>
 </head>
 <body>
 <main><img id="screen" src="/stream.mjpg" alt="iPhone-scherm"></main>
 <div id="status">Verbinden…</div>
 <div id="bar"><button id="audio">Start geluid</button><button id="retry">Opnieuw verbinden</button><button id="full">Fullscreen</button></div>
-<div id="notice">Video alleen gebruiken wanneer het voertuig veilig geparkeerd staat.</div>
 <script>
 const image=document.getElementById('screen');const status=document.getElementById('status');
 image.onload=()=>status.textContent='Verbonden';image.onerror=()=>{status.textContent='Wachten op iPhone';setTimeout(()=>image.src='/stream.mjpg?t='+Date.now(),2000)};

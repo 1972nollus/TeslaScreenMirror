@@ -8,7 +8,12 @@ final class FrameEncoder {
     private let queue = DispatchQueue(label: "TeslaScreenMirror.FrameEncoder", qos: .userInitiated)
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let colorSpace = CGColorSpaceCreateDeviceRGB()
+    private let swapLandscapeOrientations: Bool
     private var busy = false
+
+    init(swapLandscapeOrientations: Bool = false) {
+        self.swapLandscapeOrientations = swapLandscapeOrientations
+    }
 
     func encode(_ sampleBuffer: CMSampleBuffer, completion: @escaping (Data?) -> Void) {
         queue.async { [weak self] in
@@ -31,7 +36,14 @@ final class FrameEncoder {
                 key: RPVideoSampleOrientationKey as CFString,
                 attachmentModeOut: nil
             ) as? NSNumber,
-               let orientation = CGImagePropertyOrientation(rawValue: UInt32(attachment.uint32Value)) {
+               var orientation = CGImagePropertyOrientation(rawValue: attachment.uint32Value) {
+                if self.swapLandscapeOrientations {
+                    switch orientation {
+                    case .left: orientation = .right
+                    case .right: orientation = .left
+                    default: break
+                    }
+                }
                 image = image.oriented(orientation)
             }
 

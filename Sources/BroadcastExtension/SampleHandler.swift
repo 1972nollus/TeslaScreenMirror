@@ -4,7 +4,7 @@ import ReplayKit
 
 final class SampleHandler: RPBroadcastSampleHandler {
     private let server = MJPEGServer(port: 8080)
-    private let encoder = FrameEncoder()
+    private let encoder = FrameEncoder(swapLandscapeOrientations: true)
     private let audioEncoder = AudioEncoder()
     private var lastFrameTime = CMTime.invalid
     private let frameInterval = CMTime(value: 1, timescale: 12)

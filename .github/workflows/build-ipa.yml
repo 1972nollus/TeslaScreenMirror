@@ -63,6 +63,8 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$APP_PLIST"
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSBonjourServices:0' "$APP_PLIST")" = '_teslamirror._tcp'
           test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION_PLIST")" = 'com.apple.broadcast-services-upload'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:RPBroadcastProcessMode' "$EXTENSION_PLIST")" = 'RPBroadcastProcessModeSampleBuffer'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$EXTENSION_PLIST")" = 'BroadcastExtension.SampleHandler'
           shasum -a 256 TeslaScreenMirror-unsigned.ipa | tee TeslaScreenMirror-unsigned.ipa.sha256
           ls -lh TeslaScreenMirror-unsigned.ipa
 

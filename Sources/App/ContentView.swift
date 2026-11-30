@@ -97,8 +97,18 @@ struct ContentView: View {
             if let extensionIdentifier = BroadcastPickerView.installedExtensionIdentifier {
                 HStack {
                     BroadcastPickerView(extensionIdentifier: extensionIdentifier)
-                        .frame(width: 56, height: 56)
-                    Text("Tik op het opname-icoon en kies ‘Start uitzending’.")
+                        .frame(width: BroadcastPickerView.diameter, height: BroadcastPickerView.diameter)
+                        .overlay {
+                            ZStack {
+                                Circle().fill(.blue)
+                                Image(systemName: "record.circle")
+                                    .font(.title2.weight(.semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
+                    Text("Tik op de opnameknop en kies ‘Start uitzending’.")
                         .foregroundStyle(.secondary)
                 }
                 Text("Je kunt ook ‘Schermopname’ ingedrukt houden in het Bedieningspaneel en daar Tesla Screen Mirror kiezen.")

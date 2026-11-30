@@ -2,6 +2,8 @@ import ReplayKit
 import SwiftUI
 
 struct BroadcastPickerView: UIViewRepresentable {
+    static let diameter: CGFloat = 56
+
     let extensionIdentifier: String
 
     static var installedExtensionIdentifier: String? {
@@ -11,7 +13,8 @@ struct BroadcastPickerView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
-        let picker = RPSystemBroadcastPickerView(frame: .zero)
+        let bounds = CGRect(x: 0, y: 0, width: Self.diameter, height: Self.diameter)
+        let picker = RPSystemBroadcastPickerView(frame: bounds)
         picker.preferredExtension = extensionIdentifier
         picker.showsMicrophoneButton = false
         return picker

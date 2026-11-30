@@ -1,4 +1,5 @@
 import CoreMedia
+import Foundation
 import ReplayKit
 
 final class SampleHandler: RPBroadcastSampleHandler {
@@ -10,10 +11,23 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         do {
-            try server.start()
+            try server.start { [weak self] error in
+                self?.finishAfterServerFailure(error)
+            }
         } catch {
-            finishBroadcastWithError(error)
+            finishAfterServerFailure(error)
         }
+    }
+
+    private func finishAfterServerFailure(_ error: Error) {
+        finishBroadcastWithError(NSError(
+            domain: "TeslaScreenMirror.BroadcastServer",
+            code: 1,
+            userInfo: [
+                NSLocalizedDescriptionKey: "De spiegelserver kon poort 8080 niet openen. \(error.localizedDescription)",
+                NSUnderlyingErrorKey: error
+            ]
+        ))
     }
 
     override func broadcastPaused() {}

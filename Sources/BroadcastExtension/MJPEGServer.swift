@@ -6,6 +6,7 @@ final class MJPEGServer {
     private let port: NWEndpoint.Port
     private var listener: NWListener?
     private var streamClients: [UUID: StreamClient] = [:]
+    private var audioClients: [UUID: AudioClient] = [:]
 
     init(port: UInt16) {
         self.port = NWEndpoint.Port(rawValue: port)!
@@ -33,12 +34,20 @@ final class MJPEGServer {
             self.listener = nil
             self.streamClients.values.forEach { $0.cancel() }
             self.streamClients.removeAll()
+            self.audioClients.values.forEach { $0.cancel() }
+            self.audioClients.removeAll()
         }
     }
 
     func broadcast(jpeg: Data) {
         queue.async { [weak self] in
             self?.streamClients.values.forEach { $0.offer(jpeg) }
+        }
+    }
+
+    func broadcast(audioPacket: Data) {
+        queue.async { [weak self] in
+            self?.audioClients.values.forEach { $0.offer(audioPacket) }
         }
     }
 
@@ -85,7 +94,7 @@ final class MJPEGServer {
         case "/":
             sendSimple(connection, status: "200 OK", contentType: "text/html; charset=utf-8", body: Data(Self.viewerHTML.utf8))
         case "/status", "/health":
-            let body = Data("{\"ok\":true,\"stream\":\"mjpeg\",\"audio\":false}".utf8)
+            let body = Data("{\"ok\":true,\"stream\":\"mjpeg\",\"audio\":true}".utf8)
             sendSimple(connection, status: "200 OK", contentType: "application/json", body: body)
         case "/stream.mjpg":
             let id = UUID()
@@ -93,6 +102,13 @@ final class MJPEGServer {
                 self?.streamClients.removeValue(forKey: id)
             }
             streamClients[id] = client
+            client.start()
+        case "/audio.pcm":
+            let id = UUID()
+            let client = AudioClient(id: id, connection: connection, queue: queue) { [weak self] id in
+                self?.audioClients.removeValue(forKey: id)
+            }
+            audioClients[id] = client
             client.start()
         default:
             sendSimple(connection, status: "404 Not Found", contentType: "text/plain", body: Data("Not found".utf8))
@@ -128,13 +144,41 @@ button{font-size:16px;color:#fff;background:#c22;border:0;border-radius:12px;pad
 <body>
 <main><img id="screen" src="/stream.mjpg" alt="iPhone-scherm"></main>
 <div id="status">Verbinden…</div>
-<div id="bar"><button id="retry">Opnieuw verbinden</button><button id="full">Fullscreen</button></div>
-<div id="notice">Video alleen gebruiken wanneer het voertuig veilig geparkeerd staat. Eerste versie: geen audio.</div>
+<div id="bar"><button id="audio">Start geluid</button><button id="retry">Opnieuw verbinden</button><button id="full">Fullscreen</button></div>
+<div id="notice">Video alleen gebruiken wanneer het voertuig veilig geparkeerd staat.</div>
 <script>
 const image=document.getElementById('screen');const status=document.getElementById('status');
 image.onload=()=>status.textContent='Verbonden';image.onerror=()=>{status.textContent='Wachten op iPhone';setTimeout(()=>image.src='/stream.mjpg?t='+Date.now(),2000)};
 document.getElementById('retry').onclick=()=>image.src='/stream.mjpg?t='+Date.now();
 document.getElementById('full').onclick=()=>document.documentElement.requestFullscreen?.();
+let audioAbort=null;
+document.getElementById('audio').onclick=async()=>{
+  if(audioAbort){audioAbort.abort();audioAbort=null;document.getElementById('audio').textContent='Start geluid';return}
+  const button=document.getElementById('audio');button.textContent='Stop geluid';
+  const context=new (window.AudioContext||window.webkitAudioContext)();await context.resume();
+  audioAbort=new AbortController();let pending=new Uint8Array(0),nextTime=context.currentTime+.12;
+  try{
+    const response=await fetch('/audio.pcm?t='+Date.now(),{signal:audioAbort.signal,cache:'no-store'});
+    const reader=response.body.getReader();
+    while(true){
+      const {value,done}=await reader.read();if(done)break;
+      const merged=new Uint8Array(pending.length+value.length);merged.set(pending);merged.set(value,pending.length);pending=merged;
+      while(pending.length>=12){
+        if(String.fromCharCode(...pending.slice(0,4))!=='TSMA'){pending=pending.slice(1);continue}
+        const view=new DataView(pending.buffer,pending.byteOffset,pending.byteLength);
+        const rate=view.getUint32(4,true),count=view.getUint32(8,true),length=12+count*2;
+        if(!rate||count>262144){pending=pending.slice(4);continue}if(pending.length<length)break;
+        const buffer=context.createBuffer(1,count,rate),channel=buffer.getChannelData(0);
+        const samples=new DataView(pending.buffer,pending.byteOffset+12,count*2);
+        for(let i=0;i<count;i++)channel[i]=samples.getInt16(i*2,true)/32768;
+        const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);
+        if(nextTime<context.currentTime+.04||nextTime>context.currentTime+.6)nextTime=context.currentTime+.08;
+        source.start(nextTime);nextTime+=buffer.duration;pending=pending.slice(length);
+      }
+    }
+  }catch(error){if(error.name!=='AbortError')status.textContent='Audio opnieuw verbinden…'}
+  audioAbort=null;button.textContent='Start geluid';
+};
 </script>
 </body>
 </html>
@@ -209,3 +253,63 @@ private final class StreamClient {
     }
 }
 
+private final class AudioClient {
+    let id: UUID
+    private let connection: NWConnection
+    private let queue: DispatchQueue
+    private let onClose: (UUID) -> Void
+    private var sending = false
+    private var pending: [Data] = []
+    private var closed = false
+
+    init(id: UUID, connection: NWConnection, queue: DispatchQueue, onClose: @escaping (UUID) -> Void) {
+        self.id = id
+        self.connection = connection
+        self.queue = queue
+        self.onClose = onClose
+    }
+
+    func start() {
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n"
+        connection.send(content: Data(header.utf8), completion: .contentProcessed { [weak self] error in
+            self?.queue.async {
+                if error != nil { self?.finish() }
+            }
+        })
+    }
+
+    func offer(_ packet: Data) {
+        guard !closed else { return }
+        if sending {
+            pending.append(packet)
+            if pending.count > 8 { pending.removeFirst(pending.count - 8) }
+            return
+        }
+        send(packet)
+    }
+
+    func cancel() { finish() }
+
+    private func send(_ packet: Data) {
+        sending = true
+        var chunk = Data(String(format: "%X\r\n", packet.count).utf8)
+        chunk.append(packet)
+        chunk.append(Data("\r\n".utf8))
+        connection.send(content: chunk, completion: .contentProcessed { [weak self] error in
+            guard let self else { return }
+            self.queue.async {
+                if error != nil { self.finish(); return }
+                self.sending = false
+                if !self.pending.isEmpty { self.send(self.pending.removeFirst()) }
+            }
+        })
+    }
+
+    private func finish() {
+        guard !closed else { return }
+        closed = true
+        pending.removeAll()
+        connection.cancel()
+        onClose(id)
+    }
+}

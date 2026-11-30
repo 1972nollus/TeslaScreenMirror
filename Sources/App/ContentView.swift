@@ -113,9 +113,9 @@ struct ContentView: View {
             Text("3. Bereid het lokale netwerk voor.")
             Text("4. Start de schermuitzending.")
             Text("5. Open het getoonde adres in de Tesla-browser.")
-            Text("Eerste technische versie: beeld via MJPEG. Audio volgt na verificatie van de basisbuild.")
+            Text("Beeld wordt via MJPEG verzonden. Tik in de browser op ‘Start geluid’ om app-audio af te spelen.")
                 .font(.footnote)
-                .foregroundStyle(.orange)
+                .foregroundStyle(.secondary)
                 .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,4 +135,3 @@ private extension View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 }
-

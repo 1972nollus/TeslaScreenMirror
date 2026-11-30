@@ -12,7 +12,7 @@ Native iOS proof-of-concept that broadcasts the iPhone screen to a browser on th
 - MJPEG screen stream at `/stream.mjpg`
 - Tesla-friendly viewer at `/`
 - GitHub Actions unsigned IPA build
-- Video only in this first verified milestone; audio will be added after the base build and device path are proven
+- App audio via a bounded local PCM stream started by a browser button
 
 ## Use
 
@@ -63,7 +63,8 @@ Keep these identifiers stable for in-place sideload updates.
 
 ## Limitations
 
-- The first milestone sends video as MJPEG and does not yet transmit audio.
+- Video uses MJPEG and app audio uses a separate local PCM stream, so minor A/V drift can occur.
+- Microphone audio is not enabled; only ReplayKit app audio is sent.
 - ReplayKit requires a visible, manual system confirmation.
 - DRM-protected content may be blank or unavailable.
 - MJPEG uses more bandwidth than H.264.

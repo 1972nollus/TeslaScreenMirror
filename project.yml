@@ -48,7 +48,7 @@ targets:
     dependencies:
       - sdk: ReplayKit.framework
       - sdk: Network.framework
+      - sdk: AVFoundation.framework
       - sdk: CoreImage.framework
       - sdk: CoreMedia.framework
       - sdk: ImageIO.framework
-

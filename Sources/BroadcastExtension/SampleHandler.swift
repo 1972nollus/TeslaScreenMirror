@@ -4,6 +4,7 @@ import ReplayKit
 final class SampleHandler: RPBroadcastSampleHandler {
     private let server = MJPEGServer(port: 8080)
     private let encoder = FrameEncoder()
+    private let audioEncoder = AudioEncoder()
     private var lastFrameTime = CMTime.invalid
     private let frameInterval = CMTime(value: 1, timescale: 12)
 
@@ -24,6 +25,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
+        if sampleBufferType == .audioApp {
+            if let packet = audioEncoder.encode(sampleBuffer) {
+                server.broadcast(audioPacket: packet)
+            }
+            return
+        }
         guard sampleBufferType == .video else { return }
 
         let presentationTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
@@ -39,4 +46,3 @@ final class SampleHandler: RPBroadcastSampleHandler {
         }
     }
 }
-

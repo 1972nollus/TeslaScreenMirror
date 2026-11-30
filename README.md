@@ -13,6 +13,7 @@ Native iOS proof-of-concept that broadcasts the iPhone screen to a browser on th
 - Tesla-friendly viewer at `/`
 - GitHub Actions unsigned IPA build
 - App audio via a bounded local PCM stream started by a browser button
+- Foreground-only LiveContainer test mode for the local server, viewer and in-app capture
 
 ## Use
 
@@ -24,6 +25,12 @@ Native iOS proof-of-concept that broadcasts the iPhone screen to a browser on th
 6. Open the displayed `http://IP:8080` address on the other device.
 
 Test first with a second phone or laptop. Local reachability can vary with iOS, hotspot and Tesla firmware.
+
+### LiveContainer fallback
+
+LiveContainer normally cannot register the embedded ReplayKit Broadcast Upload Extension. The app therefore also has a **LiveContainer testmodus** button. It runs the server in the foreground app and attempts ReplayKit in-app capture, so the local address, browser viewer, MJPEG transport and app-audio path can be tested while Tesla Screen Mirror remains visible.
+
+This fallback cannot capture the Home Screen or other apps. Full device-wide broadcasting still requires a normal SideStore/AltStore/Sideloadly installation that keeps and signs the embedded extension.
 
 ## Build an unsigned IPA on GitHub
 
@@ -66,6 +73,7 @@ Keep these identifiers stable for in-place sideload updates.
 - Video uses MJPEG and app audio uses a separate local PCM stream, so minor A/V drift can occur.
 - Microphone audio is not enabled; only ReplayKit app audio is sent.
 - ReplayKit requires a visible, manual system confirmation.
+- LiveContainer test mode is foreground-only and cannot capture other apps or the Home Screen.
 - DRM-protected content may be blank or unavailable.
 - MJPEG uses more bandwidth than H.264.
 - Tesla browser behavior can vary between firmware releases.

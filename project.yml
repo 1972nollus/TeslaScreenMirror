@@ -16,6 +16,9 @@ targets:
     platform: iOS
     sources:
       - path: Sources/App
+      - path: Sources/BroadcastExtension/MJPEGServer.swift
+      - path: Sources/BroadcastExtension/FrameEncoder.swift
+      - path: Sources/BroadcastExtension/AudioEncoder.swift
     info:
       path: Sources/App/Info.plist
     settings:
@@ -28,6 +31,10 @@ targets:
         embed: true
       - sdk: ReplayKit.framework
       - sdk: Network.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreImage.framework
+      - sdk: CoreMedia.framework
+      - sdk: ImageIO.framework
     scheme:
       testTargets: []
 

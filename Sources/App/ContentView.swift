@@ -3,6 +3,7 @@ import UIKit
 
 struct ContentView: View {
     @StateObject private var authorizer = LocalNetworkAuthorizer()
+    @StateObject private var inAppStream = InAppStreamController()
     @State private var addresses: [LocalAddress] = []
 
     private var primaryURL: URL? { addresses.first?.url }
@@ -26,6 +27,7 @@ struct ContentView: View {
                     statusCard
                     addressCard
                     broadcastCard
+                    liveContainerCard
                     instructions
                 }
                 .padding()
@@ -105,6 +107,29 @@ struct ContentView: View {
         .cardStyle()
     }
 
+    private var liveContainerCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("LiveContainer testmodus", systemImage: "shippingbox")
+                .font(.headline)
+            Text("Start de lokale server vanuit de hoofdapp. Deze beperkte modus kan alleen Tesla Screen Mirror zelf opnemen; andere apps en het iOS-beginscherm blijven door iOS afgeschermd.")
+                .foregroundStyle(.secondary)
+            Text(inAppStream.status)
+                .font(.footnote)
+                .foregroundStyle(inAppStream.isStreaming ? Color.green : Color.secondary)
+            Button(inAppStream.isStreaming ? "Stop testmodus" : "Start beperkte testmodus") {
+                authorizer.request()
+                inAppStream.toggle()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: refreshAddresses)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(inAppStream.isStreaming ? .red : .orange)
+            Text("Gebruik deze knop niet tegelijk met de normale schermuitzending; beide gebruiken poort 8080.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .cardStyle()
+    }
+
     private var instructions: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text("Stappen").font(.headline)
@@ -113,6 +138,9 @@ struct ContentView: View {
             Text("3. Bereid het lokale netwerk voor.")
             Text("4. Start de schermuitzending.")
             Text("5. Open het getoonde adres in de Tesla-browser.")
+            Text("LiveContainer: gebruik in plaats van stap 4 de beperkte testmodus en houd deze app zichtbaar.")
+                .font(.footnote)
+                .foregroundStyle(.orange)
             Text("Beeld wordt via MJPEG verzonden. Tik in de browser op ‘Start geluid’ om app-audio af te spelen.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

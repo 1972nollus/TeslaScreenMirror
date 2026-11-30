@@ -30,7 +30,7 @@ final class InAppStreamController: ObservableObject {
 
         let server = MJPEGServer(port: 8080)
         do {
-            try server.start()
+            try server.start(advertiseBonjour: false)
         } catch {
             status = "Server kon niet starten: \(error.localizedDescription)"
             return

@@ -12,9 +12,11 @@ final class MJPEGServer {
         self.port = NWEndpoint.Port(rawValue: port)!
     }
 
-    func start() throws {
+    func start(advertiseBonjour: Bool = true) throws {
         let listener = try NWListener(using: .tcp, on: port)
-        listener.service = NWListener.Service(name: "Tesla Screen Mirror", type: "_teslamirror._tcp")
+        if advertiseBonjour {
+            listener.service = NWListener.Service(name: "Tesla Screen Mirror", type: "_teslamirror._tcp")
+        }
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)
         }

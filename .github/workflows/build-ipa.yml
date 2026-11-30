@@ -58,6 +58,11 @@ jobs:
         run: |
           unzip -l TeslaScreenMirror-unsigned.ipa | tee ipa-contents.txt
           grep -q 'Payload/TeslaScreenMirror.app/PlugIns/BroadcastExtension.appex/' ipa-contents.txt
+          APP_PLIST="build/Build/Products/Release-iphoneos/TeslaScreenMirror.app/Info.plist"
+          EXTENSION_PLIST="build/Build/Products/Release-iphoneos/TeslaScreenMirror.app/PlugIns/BroadcastExtension.appex/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$APP_PLIST"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSBonjourServices:0' "$APP_PLIST")" = '_teslamirror._tcp'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION_PLIST")" = 'com.apple.broadcast-services-upload'
           shasum -a 256 TeslaScreenMirror-unsigned.ipa | tee TeslaScreenMirror-unsigned.ipa.sha256
           ls -lh TeslaScreenMirror-unsigned.ipa
 

@@ -19,10 +19,9 @@ targets:
       - path: Sources/BroadcastExtension/MJPEGServer.swift
       - path: Sources/BroadcastExtension/FrameEncoder.swift
       - path: Sources/BroadcastExtension/AudioEncoder.swift
-    info:
-      path: Sources/App/Info.plist
     settings:
       base:
+        INFOPLIST_FILE: Sources/App/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.nollus.TeslaScreenMirror
         PRODUCT_NAME: TeslaScreenMirror
         GENERATE_INFOPLIST_FILE: NO
@@ -43,10 +42,9 @@ targets:
     platform: iOS
     sources:
       - path: Sources/BroadcastExtension
-    info:
-      path: Sources/BroadcastExtension/Info.plist
     settings:
       base:
+        INFOPLIST_FILE: Sources/BroadcastExtension/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.nollus.TeslaScreenMirror.BroadcastExtension
         PRODUCT_NAME: BroadcastExtension
         GENERATE_INFOPLIST_FILE: NO

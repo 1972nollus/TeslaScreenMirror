@@ -1,0 +1,95 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Show schemes
+        run: xcodebuild -project TeslaScreenMirror.xcodeproj -list
+
+      - name: Build app and Broadcast Extension
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project TeslaScreenMirror.xcodeproj \
+            -scheme TeslaScreenMirror \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            clean build | tee xcodebuild.log
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="$PWD/build/Build/Products/Release-iphoneos/TeslaScreenMirror.app"
+          EXTENSION_PATH="$APP_PATH/PlugIns/BroadcastExtension.appex"
+          test -d "$APP_PATH" || { echo "TeslaScreenMirror.app ontbreekt"; exit 1; }
+          test -d "$EXTENSION_PATH" || { echo "BroadcastExtension.appex ontbreekt"; exit 1; }
+          mkdir -p package/Payload
+          cp -R "$APP_PATH" package/Payload/
+          cd package
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload ../TeslaScreenMirror-unsigned.ipa
+
+      - name: Verify IPA contents
+        run: |
+          unzip -l TeslaScreenMirror-unsigned.ipa | tee ipa-contents.txt
+          grep -q 'Payload/TeslaScreenMirror.app/PlugIns/BroadcastExtension.appex/' ipa-contents.txt
+          shasum -a 256 TeslaScreenMirror-unsigned.ipa | tee TeslaScreenMirror-unsigned.ipa.sha256
+          ls -lh TeslaScreenMirror-unsigned.ipa
+
+      - name: Build summary
+        run: |
+          {
+            echo '## Tesla Screen Mirror unsigned IPA'
+            echo ''
+            echo '- Configuration: Release'
+            echo '- App: TeslaScreenMirror.app'
+            echo '- Extension: BroadcastExtension.appex present'
+            echo '- Artifact: TeslaScreenMirror-unsigned.ipa'
+            echo "- Size: $(stat -f%z TeslaScreenMirror-unsigned.ipa) bytes"
+            echo "- SHA-256: $(shasum -a 256 TeslaScreenMirror-unsigned.ipa | awk '{print $1}')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TeslaScreenMirror-unsigned
+          path: |
+            TeslaScreenMirror-unsigned.ipa
+            TeslaScreenMirror-unsigned.ipa.sha256
+            ipa-contents.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore
+

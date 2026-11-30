@@ -46,7 +46,9 @@ final class FrameEncoder {
             ))
 
             let options: [CIImageRepresentationOption: Any] = [
-                .lossyCompressionQuality: 0.55
+                CIImageRepresentationOption(
+                    rawValue: kCGImageDestinationLossyCompressionQuality as String
+                ): 0.55
             ]
             let data = self.context.jpegRepresentation(
                 of: translated,

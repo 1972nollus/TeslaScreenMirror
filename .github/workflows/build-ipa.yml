@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 30
 
     steps:
@@ -18,6 +18,11 @@ jobs:
 
       - name: Show Xcode version
         run: xcodebuild -version
+
+      - name: Test ReplayKit PCM decoding
+        run: |
+          xcrun --sdk macosx swiftc Sources/BroadcastExtension/AudioEncoder.swift Tests/AudioEncoderSmoke.swift -o "$RUNNER_TEMP/test-audio-encoder"
+          "$RUNNER_TEMP/test-audio-encoder"
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -58,6 +63,13 @@ jobs:
         run: |
           unzip -l TeslaScreenMirror-unsigned.ipa | tee ipa-contents.txt
           grep -q 'Payload/TeslaScreenMirror.app/PlugIns/BroadcastExtension.appex/' ipa-contents.txt
+          APP_PLIST="build/Build/Products/Release-iphoneos/TeslaScreenMirror.app/Info.plist"
+          EXTENSION_PLIST="build/Build/Products/Release-iphoneos/TeslaScreenMirror.app/PlugIns/BroadcastExtension.appex/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :NSLocalNetworkUsageDescription' "$APP_PLIST"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSBonjourServices:0' "$APP_PLIST")" = '_teslamirror._tcp'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION_PLIST")" = 'com.apple.broadcast-services-upload'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:RPBroadcastProcessMode' "$EXTENSION_PLIST")" = 'RPBroadcastProcessModeSampleBuffer'
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$EXTENSION_PLIST")" = 'BroadcastExtension.SampleHandler'
           shasum -a 256 TeslaScreenMirror-unsigned.ipa | tee TeslaScreenMirror-unsigned.ipa.sha256
           ls -lh TeslaScreenMirror-unsigned.ipa
 

@@ -7,20 +7,25 @@ final class MJPEGServer {
     private var listener: NWListener?
     private var streamClients: [UUID: StreamClient] = [:]
     private var audioClients: [UUID: AudioClient] = [:]
+    private var recentAudioPackets: [Data] = []
+    private var audioSequence = 0
+    private var lastAudioInput: TimeInterval?
+    private var lastAudibleAudio: TimeInterval?
+    private var lastAudioInputWasReadable = false
 
     init(port: UInt16) {
         self.port = NWEndpoint.Port(rawValue: port)!
     }
 
-    func start() throws {
+    func start(onFailure: ((NWError) -> Void)? = nil) throws {
         let listener = try NWListener(using: .tcp, on: port)
-        listener.service = NWListener.Service(name: "Tesla Screen Mirror", type: "_teslamirror._tcp")
         listener.newConnectionHandler = { [weak self] connection in
             self?.accept(connection)
         }
         listener.stateUpdateHandler = { state in
             if case .failed(let error) = state {
                 NSLog("TeslaScreenMirror listener failed: %@", error.localizedDescription)
+                onFailure?(error)
             }
         }
         self.listener = listener
@@ -36,6 +41,11 @@ final class MJPEGServer {
             self.streamClients.removeAll()
             self.audioClients.values.forEach { $0.cancel() }
             self.audioClients.removeAll()
+            self.recentAudioPackets.removeAll()
+            self.audioSequence = 0
+            self.lastAudioInput = nil
+            self.lastAudibleAudio = nil
+            self.lastAudioInputWasReadable = false
         }
     }
 
@@ -45,10 +55,31 @@ final class MJPEGServer {
         }
     }
 
-    func broadcast(audioPacket: Data) {
+    func broadcast(audioPacket: AudioEncoder.Packet?) {
         queue.async { [weak self] in
-            self?.audioClients.values.forEach { $0.offer(audioPacket) }
+            guard let self else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            self.lastAudioInput = now
+            self.lastAudioInputWasReadable = audioPacket != nil
+            guard let audioPacket else { return }
+            if audioPacket.containsSound {
+                self.lastAudibleAudio = now
+            }
+            self.recentAudioPackets.append(audioPacket.data)
+            self.audioSequence += 1
+            if self.recentAudioPackets.count > 24 {
+                self.recentAudioPackets.removeFirst()
+            }
+            self.audioClients.values.forEach { $0.offer(audioPacket.data) }
         }
+    }
+
+    private var audioState: String {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let lastAudioInput, now - lastAudioInput < 2 else { return "no-input" }
+        guard lastAudioInputWasReadable else { return "unsupported" }
+        guard let lastAudibleAudio, now - lastAudibleAudio < 2 else { return "silent" }
+        return "playing"
     }
 
     private func accept(_ connection: NWConnection) {
@@ -103,6 +134,23 @@ final class MJPEGServer {
             }
             streamClients[id] = client
             client.start()
+        case "/audio-batch.pcm":
+            let cursorValue = URLComponents(string: path)?.queryItems?
+                .first { $0.name == "after" }?.value
+            let cursor = cursorValue.flatMap { Int($0) } ?? audioSequence
+            let oldestCursor = audioSequence - recentAudioPackets.count
+            let validCursor = min(audioSequence, max(oldestCursor, cursor))
+            var batch = Data()
+            for packet in recentAudioPackets.dropFirst(validCursor - oldestCursor) {
+                batch.append(packet)
+            }
+            sendSimple(
+                connection,
+                status: "200 OK",
+                contentType: "application/octet-stream",
+                body: batch,
+                extraHeaders: "X-Audio-Sequence: \(audioSequence)\r\nX-Audio-State: \(audioState)\r\n"
+            )
         case "/audio.pcm":
             let id = UUID()
             let client = AudioClient(id: id, connection: connection, queue: queue) { [weak self] id in
@@ -115,8 +163,14 @@ final class MJPEGServer {
         }
     }
 
-    private func sendSimple(_ connection: NWConnection, status: String, contentType: String, body: Data) {
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    private func sendSimple(
+        _ connection: NWConnection,
+        status: String,
+        contentType: String,
+        body: Data,
+        extraHeaders: String = ""
+    ) {
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\n\(extraHeaders)Connection: close\r\n\r\n"
         var response = Data(header.utf8)
         response.append(body)
         connection.send(content: response, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
@@ -137,47 +191,105 @@ main{width:100%;height:100%;display:flex;align-items:center;justify-content:cent
 img{display:block;max-width:100%;max-height:100%;object-fit:contain}
 #status{position:fixed;left:18px;top:16px;background:rgba(0,0,0,.68);padding:10px 14px;border-radius:20px;font-size:15px}
 #bar{position:fixed;right:18px;top:14px;display:flex;gap:8px}
-button{font-size:16px;color:#fff;background:#c22;border:0;border-radius:12px;padding:11px 16px}
-#notice{position:fixed;left:0;right:0;bottom:10px;text-align:center;color:#bbb;font-size:13px}
+button{min-height:44px;font-size:16px;color:#fff;background:#c22;border:0;border-radius:12px;padding:11px 16px;touch-action:manipulation}
+#audioStatus:not([hidden]){display:block;max-width:180px;margin-top:4px}
 </style>
 </head>
 <body>
 <main><img id="screen" src="/stream.mjpg" alt="iPhone-scherm"></main>
-<div id="status">Verbinden…</div>
+<div id="status"><span id="videoStatus">Verbinden…</span><span id="audioStatus" role="status" hidden></span></div>
 <div id="bar"><button id="audio">Start geluid</button><button id="retry">Opnieuw verbinden</button><button id="full">Fullscreen</button></div>
-<div id="notice">Video alleen gebruiken wanneer het voertuig veilig geparkeerd staat.</div>
 <script>
-const image=document.getElementById('screen');const status=document.getElementById('status');
+const image=document.getElementById('screen');const status=document.getElementById('videoStatus');
 image.onload=()=>status.textContent='Verbonden';image.onerror=()=>{status.textContent='Wachten op iPhone';setTimeout(()=>image.src='/stream.mjpg?t='+Date.now(),2000)};
 document.getElementById('retry').onclick=()=>image.src='/stream.mjpg?t='+Date.now();
-document.getElementById('full').onclick=()=>document.documentElement.requestFullscreen?.();
-let audioAbort=null;
-document.getElementById('audio').onclick=async()=>{
-  if(audioAbort){audioAbort.abort();audioAbort=null;document.getElementById('audio').textContent='Start geluid';return}
-  const button=document.getElementById('audio');button.textContent='Stop geluid';
-  const context=new (window.AudioContext||window.webkitAudioContext)();await context.resume();
-  audioAbort=new AbortController();let pending=new Uint8Array(0),nextTime=context.currentTime+.12;
+document.getElementById('full').onclick=async()=>{
+  const root=document.documentElement;
+  const enterFullscreen=root.requestFullscreen||root.webkitRequestFullscreen;
+  if(!enterFullscreen){status.textContent='Fullscreen niet beschikbaar';return}
+  try{await enterFullscreen.call(root)}catch(error){status.textContent='Fullscreen niet beschikbaar'}
+};
+const audioButton=document.getElementById('audio');
+const audioStatus=document.getElementById('audioStatus');
+let audioSession=null;
+
+function showAudioStatus(message){
+  audioStatus.textContent=message;
+  audioStatus.hidden=!message;
+}
+
+function stopAudio(session){
+  if(audioSession!==session)return;
+  audioSession=null;
+  session.controller.abort();
+  if(session.context)session.context.close().catch(()=>{});
+  audioButton.textContent='Start geluid';
+}
+
+audioButton.onclick=async()=>{
+  if(audioSession){
+    stopAudio(audioSession);
+    showAudioStatus('');
+    return;
+  }
+
+  const session={controller:new AbortController(),context:null};
+  audioSession=session;
+  audioButton.textContent='Stop geluid';
+  showAudioStatus('Wachten op app-geluid…');
   try{
-    const response=await fetch('/audio.pcm?t='+Date.now(),{signal:audioAbort.signal,cache:'no-store'});
-    const reader=response.body.getReader();
-    while(true){
-      const {value,done}=await reader.read();if(done)break;
-      const merged=new Uint8Array(pending.length+value.length);merged.set(pending);merged.set(value,pending.length);pending=merged;
-      while(pending.length>=12){
-        if(String.fromCharCode(...pending.slice(0,4))!=='TSMA'){pending=pending.slice(1);continue}
-        const view=new DataView(pending.buffer,pending.byteOffset,pending.byteLength);
-        const rate=view.getUint32(4,true),count=view.getUint32(8,true),length=12+count*2;
-        if(!rate||count>262144){pending=pending.slice(4);continue}if(pending.length<length)break;
-        const buffer=context.createBuffer(1,count,rate),channel=buffer.getChannelData(0);
-        const samples=new DataView(pending.buffer,pending.byteOffset+12,count*2);
-        for(let i=0;i<count;i++)channel[i]=samples.getInt16(i*2,true)/32768;
-        const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);
-        if(nextTime<context.currentTime+.04||nextTime>context.currentTime+.6)nextTime=context.currentTime+.08;
-        source.start(nextTime);nextTime+=buffer.duration;pending=pending.slice(length);
+    const AudioEngine=window.AudioContext||window.webkitAudioContext;
+    if(!AudioEngine)throw new Error('Deze browser ondersteunt geen Web Audio.');
+    const context=new AudioEngine();
+    session.context=context;
+    await context.resume();
+
+    let cursor=null;
+    let nextTime=context.currentTime;
+    while(!session.controller.signal.aborted){
+      const path=cursor===null?'/audio-batch.pcm':'/audio-batch.pcm?after='+cursor;
+      const response=await fetch(path,{signal:session.controller.signal,cache:'no-store'});
+      const sequence=response.headers.get('X-Audio-Sequence');
+      if(!response.ok||sequence===null)throw new Error('Geen audioverbinding met de iPhone.');
+      const bytes=new DataView(await response.arrayBuffer());
+      if(session.controller.signal.aborted)return;
+      cursor=sequence;
+
+      if(bytes.byteLength){
+        if(nextTime<context.currentTime+.04||nextTime>context.currentTime+.6)nextTime=context.currentTime+.06;
+        let offset=0;
+        while(offset+12<=bytes.byteLength){
+          const rate=bytes.getUint32(offset+4,true);
+          const count=bytes.getUint32(offset+8,true);
+          const end=offset+12+count*2;
+          if(bytes.getUint32(offset,true)!==0x414d5354||!rate||!count||end>bytes.byteLength){
+            throw new Error('Ongeldig audiofragment ontvangen.');
+          }
+          const buffer=context.createBuffer(1,count,rate);
+          const channel=buffer.getChannelData(0);
+          for(let i=0;i<count;i++)channel[i]=bytes.getInt16(offset+12+i*2,true)/32768;
+          const source=context.createBufferSource();
+          source.buffer=buffer;
+          source.connect(context.destination);
+          source.start(nextTime);
+          nextTime+=buffer.duration;
+          offset=end;
+        }
       }
+      switch(response.headers.get('X-Audio-State')){
+        case 'no-input': showAudioStatus('iPhone geeft geen app-geluid door.'); break;
+        case 'unsupported': showAudioStatus('App-audioformaat niet leesbaar.'); break;
+        case 'silent': showAudioStatus('iPhone stuurt alleen stilte.'); break;
+        case 'playing': showAudioStatus(''); break;
+        default: showAudioStatus('Wachten op app-geluid…');
+      }
+      await new Promise(resolve=>setTimeout(resolve,150));
     }
-  }catch(error){if(error.name!=='AbortError')status.textContent='Audio opnieuw verbinden…'}
-  audioAbort=null;button.textContent='Start geluid';
+  }catch(error){
+    if(!session.controller.signal.aborted)showAudioStatus(error.message||'Geluid afspelen mislukt.');
+  }finally{
+    stopAudio(session);
+  }
 };
 </script>
 </body>

@@ -1,19 +1,33 @@
 import CoreMedia
+import Foundation
 import ReplayKit
 
 final class SampleHandler: RPBroadcastSampleHandler {
     private let server = MJPEGServer(port: 8080)
-    private let encoder = FrameEncoder()
+    private let encoder = FrameEncoder(swapLandscapeOrientations: true)
     private let audioEncoder = AudioEncoder()
     private var lastFrameTime = CMTime.invalid
     private let frameInterval = CMTime(value: 1, timescale: 12)
 
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         do {
-            try server.start()
+            try server.start { [weak self] error in
+                self?.finishAfterServerFailure(error)
+            }
         } catch {
-            finishBroadcastWithError(error)
+            finishAfterServerFailure(error)
         }
+    }
+
+    private func finishAfterServerFailure(_ error: Error) {
+        finishBroadcastWithError(NSError(
+            domain: "TeslaScreenMirror.BroadcastServer",
+            code: 1,
+            userInfo: [
+                NSLocalizedDescriptionKey: "De spiegelserver kon poort 8080 niet openen. \(error.localizedDescription)",
+                NSUnderlyingErrorKey: error
+            ]
+        ))
     }
 
     override func broadcastPaused() {}
@@ -26,9 +40,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
         if sampleBufferType == .audioApp {
-            if let packet = audioEncoder.encode(sampleBuffer) {
-                server.broadcast(audioPacket: packet)
-            }
+            server.broadcast(audioPacket: audioEncoder.encode(sampleBuffer))
             return
         }
         guard sampleBufferType == .video else { return }

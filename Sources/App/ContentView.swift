@@ -94,13 +94,28 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Start schermuitzending", systemImage: "dot.radiowaves.left.and.right")
                 .font(.headline)
-            Text("Tik op de ronde opnameknop, kies Tesla Screen Mirror en bevestig ‘Start uitzending’. De lokale server start daarna automatisch op poort 8080.")
-                .foregroundStyle(.secondary)
-            HStack {
-                BroadcastPickerView()
-                    .frame(width: 56, height: 56)
-                Text("iOS vereist altijd deze handmatige bevestiging.")
+            if let extensionIdentifier = BroadcastPickerView.installedExtensionIdentifier {
+                HStack {
+                    BroadcastPickerView(extensionIdentifier: extensionIdentifier)
+                        .frame(width: BroadcastPickerView.diameter, height: BroadcastPickerView.diameter)
+                        .overlay {
+                            ZStack {
+                                Circle().fill(.blue)
+                                Image(systemName: "record.circle")
+                                    .font(.title2.weight(.semibold))
+                                    .foregroundStyle(.white)
+                            }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
+                    Text("Tik op de opnameknop en kies ‘Start uitzending’.")
+                        .foregroundStyle(.secondary)
+                }
+                Text("Je kunt ook ‘Schermopname’ ingedrukt houden in het Bedieningspaneel en daar Tesla Screen Mirror kiezen.")
                     .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("De uitzendextensie ontbreekt. Installeer de IPA via SideStore opnieuw en kies ‘Keep App Extensions (Register App ID for Each Extension)’.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -117,7 +132,6 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(inAppStream.isStreaming ? Color.green : Color.secondary)
             Button(inAppStream.isStreaming ? "Stop testmodus" : "Start beperkte testmodus") {
-                authorizer.request()
                 inAppStream.toggle()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: refreshAddresses)
             }

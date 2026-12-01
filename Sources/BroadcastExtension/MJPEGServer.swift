@@ -9,6 +9,9 @@ final class MJPEGServer {
     private var audioClients: [UUID: AudioClient] = [:]
     private var recentAudioPackets: [Data] = []
     private var audioSequence = 0
+    private var lastAudioInput: TimeInterval?
+    private var lastAudibleAudio: TimeInterval?
+    private var lastAudioInputWasReadable = false
 
     init(port: UInt16) {
         self.port = NWEndpoint.Port(rawValue: port)!
@@ -40,6 +43,9 @@ final class MJPEGServer {
             self.audioClients.removeAll()
             self.recentAudioPackets.removeAll()
             self.audioSequence = 0
+            self.lastAudioInput = nil
+            self.lastAudibleAudio = nil
+            self.lastAudioInputWasReadable = false
         }
     }
 
@@ -49,16 +55,31 @@ final class MJPEGServer {
         }
     }
 
-    func broadcast(audioPacket: Data) {
+    func broadcast(audioPacket: AudioEncoder.Packet?) {
         queue.async { [weak self] in
             guard let self else { return }
-            self.recentAudioPackets.append(audioPacket)
+            let now = ProcessInfo.processInfo.systemUptime
+            self.lastAudioInput = now
+            self.lastAudioInputWasReadable = audioPacket != nil
+            guard let audioPacket else { return }
+            if audioPacket.containsSound {
+                self.lastAudibleAudio = now
+            }
+            self.recentAudioPackets.append(audioPacket.data)
             self.audioSequence += 1
             if self.recentAudioPackets.count > 24 {
                 self.recentAudioPackets.removeFirst()
             }
-            self.audioClients.values.forEach { $0.offer(audioPacket) }
+            self.audioClients.values.forEach { $0.offer(audioPacket.data) }
         }
+    }
+
+    private var audioState: String {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let lastAudioInput, now - lastAudioInput < 2 else { return "no-input" }
+        guard lastAudioInputWasReadable else { return "unsupported" }
+        guard let lastAudibleAudio, now - lastAudibleAudio < 2 else { return "silent" }
+        return "playing"
     }
 
     private func accept(_ connection: NWConnection) {
@@ -128,7 +149,7 @@ final class MJPEGServer {
                 status: "200 OK",
                 contentType: "application/octet-stream",
                 body: batch,
-                extraHeaders: "X-Audio-Sequence: \(audioSequence)\r\n"
+                extraHeaders: "X-Audio-Sequence: \(audioSequence)\r\nX-Audio-State: \(audioState)\r\n"
             )
         case "/audio.pcm":
             let id = UUID()
@@ -254,9 +275,13 @@ audioButton.onclick=async()=>{
           nextTime+=buffer.duration;
           offset=end;
         }
-        showAudioStatus('');
-      }else if(nextTime<=context.currentTime){
-        showAudioStatus('Wachten op app-geluid…');
+      }
+      switch(response.headers.get('X-Audio-State')){
+        case 'no-input': showAudioStatus('iPhone geeft geen app-geluid door.'); break;
+        case 'unsupported': showAudioStatus('App-audioformaat niet leesbaar.'); break;
+        case 'silent': showAudioStatus('iPhone stuurt alleen stilte.'); break;
+        case 'playing': showAudioStatus(''); break;
+        default: showAudioStatus('Wachten op app-geluid…');
       }
       await new Promise(resolve=>setTimeout(resolve,150));
     }

@@ -19,6 +19,11 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - name: Test ReplayKit PCM decoding
+        run: |
+          xcrun --sdk macosx swiftc Sources/BroadcastExtension/AudioEncoder.swift Tests/AudioEncoderSmoke.swift -o "$RUNNER_TEMP/test-audio-encoder"
+          "$RUNNER_TEMP/test-audio-encoder"
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

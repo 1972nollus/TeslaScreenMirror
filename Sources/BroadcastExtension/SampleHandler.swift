@@ -40,9 +40,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
     override func processSampleBuffer(_ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType) {
         if sampleBufferType == .audioApp {
-            if let packet = audioEncoder.encode(sampleBuffer) {
-                server.broadcast(audioPacket: packet)
-            }
+            server.broadcast(audioPacket: audioEncoder.encode(sampleBuffer))
             return
         }
         guard sampleBufferType == .video else { return }

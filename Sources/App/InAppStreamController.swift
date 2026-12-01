@@ -80,9 +80,7 @@ final class InAppStreamController: ObservableObject {
 
     private func process(_ sampleBuffer: CMSampleBuffer, type: RPSampleBufferType) {
         if type == .audioApp {
-            if let packet = audioEncoder.encode(sampleBuffer) {
-                server?.broadcast(audioPacket: packet)
-            }
+            server?.broadcast(audioPacket: audioEncoder.encode(sampleBuffer))
             return
         }
         guard type == .video else { return }

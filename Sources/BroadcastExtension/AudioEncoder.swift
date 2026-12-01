@@ -30,6 +30,7 @@ final class AudioEncoder {
             blockBufferOut: &retainedBlockBuffer
         )
         guard status == noErr else { return nil }
+        defer { withExtendedLifetime(retainedBlockBuffer) {} }
 
         let nonInterleaved = description.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
         let isFloat = description.mFormatFlags & kAudioFormatFlagIsFloat != 0
